@@ -99,7 +99,7 @@ var vulnerableGenerator = new VulnerableRsaKeyGenerator(numbers, random);
 var wiener = new WienerAttackService(numbers);
 
 var pair = vulnerableGenerator.Generate(candidateBitLength: 256, maximumAttempts: 100);
-var result = wiener.Attack(pair.PublicKey);
+var result = WienerAttackService.Attack(pair.PublicKey);
 
 Console.WriteLine($"n = {pair.PublicKey.Modulus}");
 Console.WriteLine($"e = {pair.PublicKey.Exponent}");

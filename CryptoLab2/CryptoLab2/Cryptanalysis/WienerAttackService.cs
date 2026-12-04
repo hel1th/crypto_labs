@@ -15,7 +15,7 @@ public sealed class WienerAttackService(INumberTheoryService numbers)
 {
     public INumberTheoryService Numbers { get; } = numbers ?? throw new ArgumentNullException(nameof(numbers));
 
-    public WienerAttackResult Attack(RsaPublicKey publicKey)
+    public static WienerAttackResult Attack(RsaPublicKey publicKey)
     {
         ArgumentNullException.ThrowIfNull(publicKey);
         BigInteger n = publicKey.Modulus, e = publicKey.Exponent;

@@ -63,8 +63,7 @@ public sealed class RsaService
 
             ProbabilisticPrimalityTest.ValidateConfidence(minimumProbability);
 
-            if (candidateBitLength < 3)
-                throw new ArgumentOutOfRangeException(nameof(candidateBitLength));
+            ArgumentOutOfRangeException.ThrowIfLessThan(candidateBitLength, 3);
 
             ArgumentNullException.ThrowIfNull(policy);
             if (policy.MinimumFermatIncrements < 1 || policy.MaximumAttempts < 1)

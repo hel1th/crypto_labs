@@ -17,8 +17,8 @@ public sealed class VulnerableRsaKeyGenerator(INumberTheoryService numbers, IRan
     public RsaKeyPair Generate(int candidateBitLength, int maximumAttempts,
         CancellationToken cancellationToken = default)
     {
-        if (candidateBitLength < 16) throw new ArgumentOutOfRangeException(nameof(candidateBitLength));
-        if (maximumAttempts < 1) throw new ArgumentOutOfRangeException(nameof(maximumAttempts));
+        ArgumentOutOfRangeException.ThrowIfLessThan(candidateBitLength, 16);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
 
         for (int attempt = 0; attempt < maximumAttempts; attempt++)
         {
