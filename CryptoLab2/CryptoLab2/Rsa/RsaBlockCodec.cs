@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using CryptoLab2.NumberTheory;
 
@@ -22,6 +23,7 @@ public sealed class RsaBlockCodec(INumberTheoryService numbers)
         var length = value.GetByteCount(isUnsigned: true);
         if (length > destination.Length)
             throw new ArgumentException("Представитель превышает указанную ширину блока.");
+        destination[..^length].Clear();
         value.TryWriteBytes(destination[^length..], out _, isUnsigned: true, isBigEndian: true);
     }
 
@@ -67,5 +69,66 @@ public sealed class RsaBlockCodec(INumberTheoryService numbers)
             WriteBlock(Numbers.ModPow(value, key.Exponent, key.Modulus), plaintext.AsSpan(offset, width));
         }
         return plaintext;
+    }
+
+    public Task EncryptFileAsync(string source, string destination, RsaPublicKey key,
+        CancellationToken cancellationToken = default) =>
+        ProcessFileAsync(source, destination, key.Modulus, key.Exponent, false, cancellationToken);
+
+    public Task DecryptFileAsync(string source, string destination, RsaPrivateKey key,
+        CancellationToken cancellationToken = default) =>
+        ProcessFileAsync(source, destination, key.Modulus, key.Exponent, true, cancellationToken);
+
+    private async Task ProcessFileAsync(string source, string destination, BigInteger modulus,
+        BigInteger exponent, bool decrypt, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (plain, cipher) = GetWidths(modulus, exponent);
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+
+        // Длина исходного файла определяет ширину последнего открытого блока.
+        var header = new byte[sizeof(long)];
+        long length = input.Length;
+        if (decrypt)
+        {
+            await input.ReadExactlyAsync(header, token);
+            length = BinaryPrimitives.ReadInt64LittleEndian(header);
+            long payload = input.Length - header.Length;
+            if (length < 0 || payload % cipher != 0 ||
+                payload / cipher != (length == 0 ? 0 : (length - 1) / plain + 1))
+                throw new InvalidDataException("Неверная длина файла RSA.");
+        }
+        else
+            BinaryPrimitives.WriteInt64LittleEndian(header, length);
+
+        await using var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+        if (!decrypt)
+            await output.WriteAsync(header, token);
+
+        int batch = Math.Max(1, 65536 / cipher);
+        var buffer = new byte[batch * cipher];
+        var result = new byte[buffer.Length];
+        var options = new ParallelOptions { CancellationToken = token };
+        while (length > 0)
+        {
+            int bytes = (int)Math.Min(length, batch * plain);
+            int blocks = (bytes - 1) / plain + 1;
+            int read = decrypt ? blocks * cipher : bytes;
+            int write = decrypt ? bytes : blocks * cipher;
+            await input.ReadExactlyAsync(buffer.AsMemory(0, read), token);
+
+            Parallel.For(0, blocks, options, i =>
+            {
+                int width = Math.Min(plain, bytes - i * plain);
+                var from = decrypt ? buffer.AsSpan(i * cipher, cipher) : buffer.AsSpan(i * plain, width);
+                var to = decrypt ? result.AsSpan(i * plain, width) : result.AsSpan(i * cipher, cipher);
+                var value = new BigInteger(from, isUnsigned: true, isBigEndian: true);
+                if (value >= modulus)
+                    throw new InvalidDataException("Блок RSA должен быть меньше модуля.");
+                WriteBlock(Numbers.ModPow(value, exponent, modulus), to);
+            });
+            await output.WriteAsync(result.AsMemory(0, write), token);
+            length -= bytes;
+        }
     }
 }

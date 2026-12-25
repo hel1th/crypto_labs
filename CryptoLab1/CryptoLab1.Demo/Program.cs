@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CryptoLab1.Core;
 using CryptoLab1.Deal;
+using CryptoLab1.Des;
 using CipherMode = CryptoLab1.Core.CipherMode;
 using PaddingMode = CryptoLab1.Core.PaddingMode;
 
@@ -15,6 +16,12 @@ DemonstrateByteArrays(desContext, [1, 4, 7, 8, 9, 15, 16]);
 
 var samplesDir = FindSamplesDirectory();
 await DemonstrateFilesAsync(desContext, samplesDir, "DES");
+
+Console.WriteLine("\n\t\tДЕМОНСТРАЦИЯ TripleDES\n");
+var tripleDes = new CryptoContext(new TripleDesCipher(), RandomNumberGenerator.GetBytes(24),
+    CipherMode.CTR, PaddingMode.Zeros);
+DemonstrateByteArrays(tripleDes, [8, 17]);
+await DemonstrateFilesAsync(tripleDes, samplesDir, "TripleDES");
 
 Console.WriteLine("\n\t\tДЕМОНСТРАЦИЯ DEAL\n\n");
 
@@ -60,6 +67,7 @@ static async Task DemonstrateFilesAsync(CryptoContext context, string samplesDir
     Directory.CreateDirectory(encryptedDir);
     Directory.CreateDirectory(decryptedDir);
 
+    if (!Directory.Exists(masterpicesDir)) return;
     var files = Directory.GetFiles(masterpicesDir)
         .OrderBy(f => new FileInfo(f).Length)
         .ToArray();
@@ -141,5 +149,5 @@ static string FindSamplesDirectory()
         }
     }
 
-    throw new DirectoryNotFoundException("Не удалось найти папку samples.");
+    return Path.Combine(AppContext.BaseDirectory, "samples");
 }

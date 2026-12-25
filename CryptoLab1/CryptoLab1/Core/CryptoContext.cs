@@ -89,24 +89,37 @@ namespace CryptoLab1.Core
 
             var padded = Padding.Apply(input, Cipher.BlockSizeBytes, PaddingMode);
 
-            output = new byte[padded.Length];
-
-            _handler.Encrypt(Cipher, padded, output, Iv, ExtraParams);
+            int header = PaddingMode == PaddingMode.Zeros ? 1 : 0;
+            output = new byte[header + padded.Length];
+            if (header != 0)
+                output[0] = (byte)(padded.Length - input.Length);
+            _handler.Encrypt(Cipher, padded, output.AsSpan(header), Iv, ExtraParams);
         }
 
         public void Decrypt(byte[] input, out byte[] output)
         {
             ArgumentNullException.ThrowIfNull(input);
 
-            if (input.Length == 0 || input.Length % Cipher.BlockSizeBytes != 0)
+            int header = PaddingMode == PaddingMode.Zeros ? 1 : 0;
+            if (input.Length <= header || (input.Length - header) % Cipher.BlockSizeBytes != 0)
                 throw new ArgumentException($"Ciphertext length ({input.Length}) must be a non-zero multiple of block size ({Cipher.BlockSizeBytes}).", nameof(input));
 
 
-            var decrypted = new byte[input.Length];
+            var decrypted = new byte[input.Length - header];
 
-            _handler.Decrypt(Cipher, input, decrypted, Iv, ExtraParams);
+            _handler.Decrypt(Cipher, input.AsSpan(header), decrypted, Iv, ExtraParams);
 
-            output = Padding.Remove(decrypted, Cipher.BlockSizeBytes, PaddingMode);
+            output = RemovePadding(decrypted, header == 0 ? 0 : input[0]);
+        }
+
+        private byte[] RemovePadding(ReadOnlySpan<byte> data, int zeros)
+        {
+            if (PaddingMode != PaddingMode.Zeros)
+                return Padding.Remove(data, Cipher.BlockSizeBytes, PaddingMode);
+
+            if (zeros > Cipher.BlockSizeBytes || data[^zeros..].ContainsAnyExcept((byte)0))
+                throw new InvalidDataException("Неверная нулевая набивка.");
+            return data[..^zeros].ToArray();
         }
 
         public byte[] Encrypt(byte[] input)
@@ -175,6 +188,13 @@ namespace CryptoLab1.Core
 
             var fileLength = inputStream.Length;
 
+            // Иначе невозможно отличить нули в конце файла от набивки.
+            if (PaddingMode == PaddingMode.Zeros)
+            {
+                int zeros = fileLength == 0 ? blockSize : (int)((blockSize - fileLength % blockSize) % blockSize);
+                await outputStream.WriteAsync(new byte[] { (byte)zeros }, cancellationToken);
+            }
+
             while (inputStream.Position < fileLength)
             {
                 var remaining = fileLength - inputStream.Position;
@@ -231,8 +251,19 @@ namespace CryptoLab1.Core
                 useAsync: true);
 
             var fileLength = inputStream.Length;
-            if (fileLength == 0 || fileLength % blockSize != 0)
+            int header = PaddingMode == PaddingMode.Zeros ? 1 : 0;
+            if (fileLength <= header || (fileLength - header) % blockSize != 0)
                 throw new ArgumentException($"Ciphertext file length ({fileLength}) must be a non-zero multiple of block size ({blockSize}).", nameof(inputFilePath));
+
+            int zeros = 0;
+            if (header != 0)
+            {
+                var count = new byte[1];
+                await inputStream.ReadExactlyAsync(count, cancellationToken);
+                zeros = count[0];
+                if (zeros > blockSize || (zeros == blockSize && fileLength != header + blockSize))
+                    throw new InvalidDataException("Неверная длина нулевой набивки.");
+            }
 
             var bufferSize = Math.Max(blockSize, FileBufferSize / blockSize * blockSize);
             var inBuffer = new byte[bufferSize];
@@ -264,7 +295,7 @@ namespace CryptoLab1.Core
                 }
                 else
                 {
-                    var unpaddedTail = Padding.Remove(outBuffer.AsSpan(0, toRead), blockSize, PaddingMode);
+                    var unpaddedTail = RemovePadding(outBuffer.AsSpan(0, toRead), zeros);
                     if (unpaddedTail.Length > 0)
                     {
                         await outputStream.WriteAsync(unpaddedTail, cancellationToken).ConfigureAwait(false);

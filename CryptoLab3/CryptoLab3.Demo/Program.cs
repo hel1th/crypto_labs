@@ -34,8 +34,6 @@ foreach (var mode in Enum.GetValues<CipherMode>())
     var encrypted = context.Encrypt(data);
     var restored = context.Decrypt(encrypted);
     
-    if (padding == PaddingMode.Zeros && restored.Length < data.Length)
-        Array.Resize(ref restored, data.Length);
     Check(data, restored);
     Console.WriteLine($"Массив: {mode}, {padding}, блок {blockSize * 8}, ключ {keySize * 8}, модуль {modulus:X2} — совпал");
 }
@@ -57,7 +55,7 @@ try
         string restored = Path.Combine(temp.FullName, "restored");
         await context.EncryptFileAsync(source, encrypted, CancellationToken.None);
         await context.DecryptFileAsync(encrypted, restored, CancellationToken.None);
-        Check(await File.ReadAllBytesAsync(source), await File.ReadAllBytesAsync(restored));
+        await CheckFiles(source, restored);
         Console.WriteLine($"{Path.GetFileName(source)}: {context.Mode}, {context.PaddingMode}, " +
             (isText ? "блок 192, ключ 256, модуль 1D" : "блок 256, ключ 128, модуль 1B") + " — совпал");
     }
@@ -72,6 +70,24 @@ CryptoContext MakeContext(int blockSize, int keySize, byte modulus, CipherMode m
     var key = new byte[keySize];
     random.NextBytes(key);
     return new CryptoContext(new RijndaelCipher(blockSize, modulus), key, mode, padding);
+}
+
+static async Task CheckFiles(string source, string restored)
+{
+    await using var a = File.OpenRead(source);
+    await using var b = File.OpenRead(restored);
+    if (a.Length != b.Length)
+        throw new InvalidDataException("Размеры файлов отличаются.");
+
+    var left = new byte[65536];
+    var right = new byte[left.Length];
+    int count;
+    while ((count = await a.ReadAsync(left)) > 0)
+    {
+        await b.ReadExactlyAsync(right.AsMemory(0, count));
+        if (!left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count)))
+            throw new InvalidDataException("Содержимое файлов отличается.");
+    }
 }
 
 static void Check(byte[] expected, byte[] actual)

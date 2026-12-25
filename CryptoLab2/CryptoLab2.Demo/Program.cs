@@ -90,13 +90,44 @@ rsa.RegenerateKeys();
 var encryptedAgain = rsa.EncryptRepresentative(65);
 Show("RSA после повторной генерации ключей", encryptedAgain,
     "расшифрованное число равно 65", rsa.DecryptRepresentative(encryptedAgain) == 65);
+var temp = Directory.CreateTempSubdirectory("CryptoLab2-");
+try
+{
+    var sample = Path.Combine(temp.FullName, "sample.bin");
+    var cipherFile = Path.Combine(temp.FullName, "encrypted");
+    var plainFile = Path.Combine(temp.FullName, "restored");
+    await File.WriteAllBytesAsync(sample, [0, 65, 255, 0, 0]);
+    foreach (var source in args.Length == 0 ? new[] { sample } : args)
+    {
+        await codec.EncryptFileAsync(source, cipherFile, rsaKeys.PublicKey);
+        await codec.DecryptFileAsync(cipherFile, plainFile, rsaKeys.PrivateKey);
+        await using var original = File.OpenRead(source);
+        await using var restoredFile = File.OpenRead(plainFile);
+        var left = new byte[65536];
+        var right = new byte[left.Length];
+        if (original.Length != restoredFile.Length)
+            throw new InvalidDataException("Размеры файлов отличаются.");
+        int count;
+        while ((count = await original.ReadAsync(left)) > 0)
+        {
+            await restoredFile.ReadExactlyAsync(right.AsMemory(0, count));
+            if (!left.AsSpan(0, count).SequenceEqual(right.AsSpan(0, count)))
+                throw new InvalidDataException("Содержимое файлов отличается.");
+        }
+        Console.WriteLine($"RSA: {Path.GetFileName(source)} — совпал");
+    }
+}
+finally
+{
+    temp.Delete(true);
+}
+
 var quotients = ContinuedFractions.Expand(43, 19);
 Console.WriteLine($"43/19 = [{string.Join(", ", quotients)}]; " +
     string.Join(", ", ContinuedFractions.GetConvergents(quotients).Select(f => $"{f.Numerator}/{f.Denominator}")));
 Console.WriteLine("\n=== Атака Винера ===");
 
 var vulnerableGenerator = new VulnerableRsaKeyGenerator(numbers, random);
-var wiener = new WienerAttackService(numbers);
 
 var pair = vulnerableGenerator.Generate(candidateBitLength: 256, maximumAttempts: 100);
 var result = WienerAttackService.Attack(pair.PublicKey);
@@ -117,4 +148,3 @@ if (result.Recovered is { } r)
 // Console.WriteLine($"Рассмотрено подходящих дробей: {result.TestedConvergents.Count}");
 // foreach (var c in result.TestedConvergents)
 //     Console.WriteLine($"  {c.Numerator}/{c.Denominator}");
-
