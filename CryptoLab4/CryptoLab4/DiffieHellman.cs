@@ -6,7 +6,7 @@ namespace CryptoLab4;
 
 public sealed class DiffieHellman
 {
-    // Параметры группы 14 из RFC 3526, g = 2.
+    // RFC 3526
     private static readonly BigInteger P = new(Convert.FromHexString(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
         "29024E088A67CC74020BBEA63B139B22514A08798E3404DD" +

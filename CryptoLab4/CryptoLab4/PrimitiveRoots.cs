@@ -12,7 +12,6 @@ public static class PrimitiveRoots
         if (n == 2) return [1];
         if (n == 4) return [3];
 
-        // Остальные допустимые модули имеют вид p^k или 2p^k для нечётного p.
         int odd = n % 2 == 0 ? n / 2 : n;
         if (odd % 2 == 0 || MathService.Factorize(odd).Count != 1)
             return [];
@@ -29,7 +28,6 @@ public static class PrimitiveRoots
 
     private static IEnumerable<int> Powers(int g, int n, int phi, int[] primes)
     {
-        // Вычёркиваем показатели, не взаимно простые с ф(n).
         var skip = new bool[phi];
         foreach (int p in primes)
             for (long i = p; i < phi; i += p)
